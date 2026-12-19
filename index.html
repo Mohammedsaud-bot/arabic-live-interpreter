@@ -235,6 +235,17 @@
     font-weight: 700;
   }
   .incoming .bar { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 0; }
+  .chip { display: inline-block; padding: 4px 10px; border-radius: 999px; font-size: 13px; background: #eef1f5; color: var(--muted); white-space: nowrap; }
+  .chip.ok { background: #dcfce7; color: #166534; }
+  .chip.warn { background: var(--warn-soft); color: #7a5200; }
+  .tag { display: inline-block; margin-inline-start: 6px; padding: 1px 8px; border-radius: 999px; font-size: 12px; background: #e6f4f1; color: #0f5f58; }
+  .tag.warn { background: var(--warn-soft); color: #7a5200; }
+  button.mic { position: relative; overflow: hidden; }
+  button.mic::after {
+    content: ""; position: absolute; inset-inline: 0; bottom: 0; height: 4px;
+    width: calc(var(--lvl, 0) * 100%); background: rgba(255,255,255,.9);
+    transition: width .08s linear; pointer-events: none;
+  }
   @media (max-width: 680px) {
     .composers { grid-template-columns: 1fr; }
     .field { min-width: 100%; }
@@ -280,6 +291,7 @@
     <input id="autoSpeak" type="checkbox" checked>
     تشغيل الترجمة صوتيًا تلقائيًا
   </label>
+  <span id="cloudBadge" class="chip" hidden></span>
 </section>
 
 <div id="notice" class="notice" hidden></div>
@@ -360,9 +372,17 @@
 </main>
 
 <script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.5/dist/peerjs.min.js"></script>
+<script src="js/cloud.js"></script>
 <script>
 (() => {
   'use strict';
+
+  /* ---------- الخدمة السحابية (Cloudflare Workers AI) ---------- */
+  // بعد نشر مجلد worker/ ضع رابط الخدمة هنا، مثال: https://arabic-interpreter-api.<اسمك>.workers.dev
+  const CLOUD_API = '';
+  let cloudOk = false;       // true بعد نجاح فحص الخدمة
+  let cloudRec = null;       // مسجّل المقاطع الصوتية الحالي
+  let cloudSide = null;      // الجهة التي يسجّل لها المسجّل
 
   /* ---------- اللغات ---------- */
   const AR = { code: 'ar', name: 'العربية', en: 'Arabic', mt: 'ar', speech: 'ar-SA' };
@@ -434,6 +454,7 @@
     incoming: $('incoming'),
     accept: $('acceptBtn'),
     decline: $('declineBtn'),
+    cloudBadge: $('cloudBadge'),
   };
 
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition || null;
@@ -462,7 +483,21 @@
     return n;
   };
   const fmtTime = (t) => new Date(t).toLocaleTimeString('ar-SA', { hour: '2-digit', minute: '2-digit' });
-  const currentLang = () => LANGS.find((l) => l.code === ui.foreign.value) || LANGS[0];
+  let partner = null;        // آخر لغة كشفها الذكاء الاصطناعي لطرف المتحدث الأجنبي
+  let partnerConf = null;
+  const AR_NAMES = (typeof Intl !== 'undefined' && Intl.DisplayNames) ? new Intl.DisplayNames(['ar'], { type: 'language' }) : null;
+  const arName = (code) => { try { return (AR_NAMES && AR_NAMES.of(code)) || code.toUpperCase(); } catch (_) { return code.toUpperCase(); } };
+  const entryFor = (code) => LANGS.find((l) => l.code === code) || { code, name: arName(code), en: code, mt: code, speech: code };
+  const currentLang = () => {
+    if (ui.foreign.value === 'auto') return partner || LANGS[0];
+    return LANGS.find((l) => l.code === ui.foreign.value) || LANGS[0];
+  };
+  const canListen = () => !!SR || cloudOk;
+  function setPartner(entry, confidence) {
+    partner = entry;
+    partnerConf = confidence ?? null;
+    refreshForeignLabel();
+  }
 
   function fmtDuration(ms) {
     const s = Math.max(0, Math.floor(ms / 1000));
@@ -729,7 +764,8 @@
     }
   }
 
-  function sendToPeer(side, text) {
+  function sendToPeer(side, text, hint) {
+    if (side === 'foreign' && hint && hint.detected) setPartner(entryFor(hint.detected), hint.confidence);
     const mine = side === 'arabic' ? AR : currentLang();
     const entry = {
       side, mine: true, remote: false,
@@ -794,7 +830,7 @@
     ui.callBtn.textContent = callLabel();
     ui.callBtn.classList.toggle('end', callActive);
     ui.callState.textContent = stateLabel();
-    ui.muteBtn.hidden = !callActive || !SR;
+    ui.muteBtn.hidden = !callActive || !canListen();
     ui.muteBtn.textContent = muted ? '🎙 إلغاء الكتم' : '🔇 كتم الميكروفون';
     ui.muteBtn.setAttribute('aria-pressed', String(muted));
     ui.linkRow.hidden = guestHostId !== null;
@@ -870,7 +906,7 @@
     syncRemoteAudio();
     for (const [btn, side] of [[ui.micF, 'foreign'], [ui.micA, 'arabic']]) {
       const on = listenSide === side;
-      btn.hidden = !SR;
+      btn.hidden = !canListen();
       btn.classList.toggle('on', on);
       btn.textContent = on ? '⏹ إيقاف' : '🎙 تحدّث';
       btn.disabled = !callActive || muted;
@@ -880,6 +916,128 @@
   function setInterim(side, text) {
     const node = side === 'foreign' ? ui.intF : side === 'arabic' ? ui.intA : null;
     if (node) node.textContent = text || '';
+  }
+
+  /* ---------- الذكاء الاصطناعي: كشف اللغة تلقائيًا ---------- */
+  async function initCloud() {
+    if (!CLOUD_API) return;                 // الخدمة لم تُنشر بعد: يعمل التطبيق بالمحرك المدمج
+    CloudInterp.configure(CLOUD_API);
+    try {
+      await CloudInterp.health();
+      cloudOk = true;
+    } catch (_) {
+      cloudOk = false;
+    }
+    ui.cloudBadge.hidden = false;
+    ui.cloudBadge.className = 'chip ' + (cloudOk ? 'ok' : 'warn');
+    ui.cloudBadge.textContent = cloudOk ? '🧠 كشف اللغة تلقائيًا · متصل' : '⚠ خدمة الذكاء الاصطناعي غير متاحة';
+    if (cloudOk) {
+      ui.foreign.insertBefore(new Option('🧠 تلقائي · يكتشف لغة المتحدث', 'auto'), ui.foreign.firstChild);
+      ui.foreign.value = 'auto';
+      ui.engine.insertBefore(new Option('🧠 Cloudflare AI · الأدق', 'cloud'), ui.engine.firstChild);
+      ui.engine.value = 'cloud';
+      refreshEngine();
+      notify('الذكاء الاصطناعي متصل: تُكشف لغة المتحدث تلقائيًا.', '', 5000);
+    }
+    refreshForeignLabel();
+    refreshCall();
+    refreshMics();
+    refreshStatus();
+  }
+
+  function cloudErrorText(err) {
+    switch (err && err.code) {
+      case 'rate_limited': return 'وصلت إلى حد الاستخدام المؤقت. انتظر دقيقة ثم حاول مرة أخرى.';
+      case 'timeout': return 'انتهت مهلة الاتصال بخدمة الذكاء الاصطناعي. حاول مرة أخرى.';
+      case 'network': return 'تعذّر الاتصال بخدمة الذكاء الاصطناعي. تحقق من الإنترنت.';
+      case 'origin_not_allowed': return 'هذا الموقع غير مسموح له باستخدام الخدمة.';
+      case 'audio_too_short': return 'المقطع الصوتي قصير جدًا.';
+      case 'empty_translation': return 'لم تصل ترجمة. حاول مرة أخرى.';
+      default: return 'تعذّرت معالجة الطلب: ' + ((err && err.message) || 'خطأ غير معروف');
+    }
+  }
+
+  async function cloudTranslate(text, source, target) {
+    try {
+      return await CloudInterp.translate(text, source, target);
+    } catch (err) {
+      throw Object.assign(new Error(cloudErrorText(err)), { code: err && err.code });
+    }
+  }
+
+  async function translateCloud(text, source, target) {
+    return (await cloudTranslate(text, source, target)).translation;
+  }
+
+  function refreshForeignLabel() {
+    if (ui.foreign.value !== 'auto') {
+      ui.fLabel.textContent = '(' + currentLang().name + ')';
+      return;
+    }
+    if (!partner) {
+      ui.fLabel.textContent = '(تلقائي · بانتظار أول كلام)';
+      return;
+    }
+    const pct = partnerConf != null ? ' · ' + Math.round(partnerConf * 100) + '%' : '';
+    ui.fLabel.textContent = '(تلقائي: ' + partner.name + pct + ')';
+  }
+
+  function setMeter(side, level) {
+    const btn = side === 'arabic' ? ui.micA : ui.micF;
+    btn.style.setProperty('--lvl', String(level));
+  }
+
+  function setListenHint(side, state) {
+    const texts = {
+      calibrating: '⏳ يضبط مستوى الضجيج في المكان…',
+      listening: '🎙 يستمع… تكلّم بشكل طبيعي',
+      speaking: '🗣 يُسجَّل كلامك…',
+    };
+    setInterim(side, texts[state] || '');
+  }
+
+  function startCloud() {
+    if (cloudRec || !listenSide || paused || muted || !callActive) return;
+    const side = listenSide;
+    cloudSide = side;
+    const r = new CloudInterp.SegmentRecorder({
+      onSegment: (blob) => { if (!paused) handleSegment(side, blob); },
+      onLevel: (v) => setMeter(side, v),
+      onState: (s) => setListenHint(side, s),
+    });
+    cloudRec = r;
+    r.start().catch((err) => {
+      if (cloudRec === r) cloudRec = null;
+      listenSide = null;
+      notify(micErrorText(err && err.name === 'NotAllowedError' ? 'not-allowed' : 'audio-capture'), 'err', 7000);
+      refreshMics();
+      refreshStatus();
+    });
+    refreshMics();
+    refreshStatus();
+  }
+
+  function stopCloud() {
+    const r = cloudRec;
+    cloudRec = null;
+    if (r) r.stop();
+    setMeter(cloudSide, 0);
+    setListenHint(cloudSide, 'stopped');
+  }
+
+  async function handleSegment(side, blob) {
+    setInterim(side, '⏳ يتعرّف على الكلام ويكشف لغته…');
+    let r;
+    try {
+      r = await CloudInterp.transcribe(blob);
+    } catch (err) {
+      setInterim(side, '');
+      notify(cloudErrorText(err), 'err', 7000);
+      return;
+    }
+    setInterim(side, '');
+    const text = String(r.text || '').trim();
+    if (text) handleSpeech(side, text, { detected: r.language || null, confidence: r.probability });
   }
 
   /* ---------- الاستماع ---------- */
@@ -902,6 +1060,7 @@
   }
 
   function startRec() {
+    if (cloudOk) { startCloud(); return; }   // الخدمة السحابية تكشف اللغة وتدعم كل اللغات
     if (!SR || !listenSide || paused || muted || !callActive || rec) return;
     const side = listenSide;
     const r = new SR();
@@ -952,6 +1111,7 @@
   }
 
   function stopRec() {
+    stopCloud();
     if (rec) { try { rec.stop(); } catch (_) {} }
   }
 
@@ -963,7 +1123,7 @@
   }
 
   function toggleMic(side) {
-    if (!SR) return;
+    if (!canListen()) return;
     if (!callActive) { notify('ابدأ المكالمة أولًا لتفعيل الميكروفون.', '', 3000); return; }
     if (muted) { notify('الميكروفون مكتوم. ألغِ الكتم أولًا.', '', 3000); return; }
     if (listenSide === side) {
@@ -971,7 +1131,8 @@
       return;
     }
     listenSide = side;
-    if (rec) stopRec();       // عند انتهاء الجلسة الحالية تبدأ الجلسة الجديدة بالجهة المختارة
+    if (cloudRec) { stopCloud(); setTimeout(startRec, 300); }
+    else if (rec) stopRec();       // عند انتهاء الجلسة الحالية تبدأ الجلسة الجديدة بالجهة المختارة
     else startRec();
     refreshMics();
     refreshStatus();
@@ -979,12 +1140,14 @@
 
   function pauseForAudio() {
     paused = true;
+    if (cloudRec) cloudRec.pause();   // لا يلتقط الميكروفون صوت الترجمة نفسها
     if (rec) { try { rec.abort(); } catch (_) {} }
   }
 
   function resumeAfterAudio() {
     paused = false;
-    if (listenSide && !rec) setTimeout(startRec, 250);
+    if (cloudRec) cloudRec.resume();
+    else if (listenSide && !rec) setTimeout(startRec, 250);
   }
 
   /* ---------- الترجمة ---------- */
@@ -1051,6 +1214,7 @@
 
   function translate(text, from, to) {
     if (from.code === to.code) return Promise.resolve(text);
+    if (ui.engine.value === 'cloud' && cloudOk) return translateCloud(text, from.code, to.code);
     if (ui.engine.value === 'google') {
       const key = ui.gkey.value.trim();
       if (!key) return Promise.reject(new Error('أدخل مفتاح Google Cloud Translation أو اختر المحرك المجاني.'));
@@ -1059,25 +1223,49 @@
     return translateMyMemory(text, from, to);
   }
 
-  async function handleSpeech(side, text) {
-    if (connected && dataConn) { sendToPeer(side, text); return; }
-    const f = currentLang();
-    const from = side === 'foreign' ? f : AR;
-    const to = side === 'foreign' ? AR : f;
+  async function handleSpeech(side, text, hint) {
+    const h = hint || {};
+    const conf = h.confidence ?? null;
+    // نص مكتوب من المتحدث الأجنبي بوضع «تلقائي»: تكشف الخدمة لغته وتترجمه في طلب واحد
+    const needsDetect = side === 'foreign' && !h.detected && ui.foreign.value === 'auto' && cloudOk;
+
+    if (connected && dataConn) {
+      let detected = h.detected || null;
+      if (needsDetect) {
+        try { detected = (await cloudTranslate(text, 'auto', 'en')).source || null; } catch (_) { /* نرسل بآخر لغة معروفة */ }
+      }
+      sendToPeer(side, text, { detected, confidence: conf });
+      return;
+    }
+
+    if (side === 'foreign' && h.detected) setPartner(entryFor(h.detected), conf);
+    const from = side === 'foreign' ? currentLang() : AR;
+    const to = side === 'foreign' ? AR : currentLang();
     const entry = {
       side,
-      lang: f.name,
+      lang: needsDetect ? '…' : from.name,
       to: to.name,
       toSpeech: to.speech,
       time: Date.now(),
       original: text,
       translated: '',
+      auto: !!h.detected || needsDetect,
+      confidence: conf,
     };
     const view = addMessage(entry);
     pending++;
     refreshStatus();
     try {
-      const out = await translate(text, from, to);
+      let out;
+      if (needsDetect) {
+        const r = await cloudTranslate(text, 'auto', to.code);
+        if (r.source) setPartner(entryFor(r.source), null);
+        entry.lang = currentLang().name;
+        view.setLang(entry.lang);
+        out = r.translation;
+      } else {
+        out = await translate(text, from, to);
+      }
       entry.translated = out;
       transcript.push(entry);
       view.setDone(out);
@@ -1110,16 +1298,24 @@
   function addMessage(entry) {
     ui.empty.hidden = true;
     const card = make('article', 'msg ' + (entry.side === 'foreign' ? 'foreign' : 'arabic'));
-    const who = entry.mine ? 'أنت · ' + entry.lang
-      : entry.remote ? 'الطرف الآخر · ' + entry.lang
-      : (entry.side === 'foreign' ? 'المتحدث الأجنبي · ' + entry.lang : 'أنت · العربية');
+    const whoOf = (lang) => entry.mine ? 'أنت · ' + lang
+      : entry.remote ? 'الطرف الآخر · ' + lang
+      : (entry.side === 'foreign' ? 'المتحدث الأجنبي · ' + lang : 'أنت · العربية');
+    const metaText = make('span', '', whoOf(entry.lang) + ' · ' + fmtTime(entry.time));
+    const meta = make('div', 'meta');
+    meta.append(metaText);
+    if (entry.auto) {
+      const low = entry.confidence != null && entry.confidence < 0.5;
+      const pct = entry.confidence != null ? ' · ' + Math.round(entry.confidence * 100) + '%' : '';
+      meta.append(make('span', 'tag' + (low ? ' warn' : ''), (low ? '⚠ لغة غير مؤكدة' : '🧠 كشف تلقائي') + pct));
+    }
     const orig = make('div', 'orig', entry.original);
     orig.dir = 'auto';
     const tr = make('div', 'trans pending', 'جارٍ الترجمة…');
     tr.dir = 'auto';
     const bar = make('div', 'bar');
     bar.hidden = true;
-    card.append(make('div', 'meta', who + ' · ' + fmtTime(entry.time)), orig, tr, bar);
+    card.append(meta, orig, tr, bar);
     ui.log.appendChild(card);
     ui.log.scrollTop = ui.log.scrollHeight;
     return {
@@ -1131,6 +1327,9 @@
         bar.appendChild(smallBtn('📋 نسخ', () => copyText(text)));
         bar.hidden = false;
         ui.log.scrollTop = ui.log.scrollHeight;
+      },
+      setLang(lang) {
+        metaText.textContent = whoOf(lang) + ' · ' + fmtTime(entry.time);
       },
       setSent() {
         tr.className = 'trans';
@@ -1278,7 +1477,7 @@
     refreshStatus();
   });
   ui.foreign.addEventListener('change', () => {
-    ui.fLabel.textContent = '(' + currentLang().name + ')';
+    refreshForeignLabel();
     // إن كانت جهة المتحدث تستمع، تُعاد بدء الجلسة باللغة الجديدة
     if (listenSide === 'foreign' && rec) stopRec();
     refreshStatus();
@@ -1287,9 +1486,9 @@
   window.addEventListener('pagehide', () => { stopRec(); clearSpeech(); });
 
   function refreshEngine() {
-    const google = ui.engine.value === 'google';
-    ui.gkeyWrap.hidden = !google;
-    ui.mailWrap.hidden = google;
+    const engine = ui.engine.value;
+    ui.gkeyWrap.hidden = engine !== 'google';
+    ui.mailWrap.hidden = engine !== 'mymemory';
   }
 
   /* ---------- التثبيت كتطبيق ---------- */
@@ -1325,11 +1524,12 @@
     ui.foreign.appendChild(o);
   }
   ui.foreign.value = 'bn';
-  ui.fLabel.textContent = '(' + currentLang().name + ')';
+  refreshForeignLabel();
   refreshEngine();
   if (HAS_TTS) window.speechSynthesis.getVoices();   // تحميل قائمة الأصوات مبكرًا
-  if (!SR) notify('متصفحك لا يدعم التعرف على الصوت. استخدم Chrome أو Edge، أو اكتب النص يدويًا.', '', 10000);
+  if (!SR) notify('متصفحك لا يدعم التعرف المباشر على الصوت. إن توفّرت خدمة الذكاء الاصطناعي فسيُستخدم التسجيل عبرها، وإلا فاكتب النص يدويًا.', '', 10000);
   initCallMode();
+  initCloud();
   refreshCall();
   refreshMics();
   refreshStatus();

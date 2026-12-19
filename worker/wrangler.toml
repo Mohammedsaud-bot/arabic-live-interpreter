@@ -1,0 +1,27 @@
+name = "arabic-interpreter-api"
+main = "src/index.js"
+# Use a date that is not in the future for your account; update it when you redeploy.
+compatibility_date = "2026-01-01"
+
+# Workers AI: runs Whisper (speech-to-text with language detection), the LLM translator
+# and the MT fallback. No API key is needed; Cloudflare bills the usage to your account.
+[ai]
+binding = "AI"
+
+# Abuse protection: at most 60 requests per minute per client IP and endpoint.
+[[ratelimits]]
+name = "RATE_LIMITER"
+namespace_id = "1001"
+
+  [ratelimits.simple]
+  limit = 60
+  period = 60
+
+[vars]
+# Origins allowed to call the POST endpoints (comma-separated, no trailing slash).
+ALLOWED_ORIGINS = "https://mohammedsaud-bot.github.io,http://localhost:8080,http://127.0.0.1:8080"
+STT_MODEL = "@cf/openai/whisper-large-v3-turbo"
+LLM_MODEL = "@cf/meta/llama-3.3-70b-instruct-fp8-fast"
+MT_MODEL = "@cf/meta/m2m100-1.2b"
+MAX_AUDIO_BYTES = "3000000"
+MAX_TEXT_CHARS = "1500"
