@@ -220,6 +220,21 @@
     100% { box-shadow: 0 0 0 0 rgba(180,35,24,0); }
   }
   .disclaimer { margin: 6px 0 16px; text-align: center; font-size: 13px; color: var(--muted); }
+  .linkrow { display: flex; flex-wrap: wrap; gap: 8px; width: 100%; align-items: center; }
+  .linkrow input { flex: 1 1 260px; min-width: 0; font-size: 13px; direction: ltr; color: var(--muted); background: #fff; border: 1px solid #c4cdd9; border-radius: 10px; padding: 8px 10px; }
+  .incoming {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px 16px;
+    padding: 12px 14px;
+    background: #eef6ff;
+    border: 1px solid #b9d3f5;
+    border-radius: var(--radius);
+    font-weight: 700;
+  }
+  .incoming .bar { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 0; }
   @media (max-width: 680px) {
     .composers { grid-template-columns: 1fr; }
     .field { min-width: 100%; }
@@ -281,6 +296,19 @@
       <button id="callBtn" class="call" type="button">📞 ابدأ المكالمة</button>
     </div>
     <div id="callHint" class="callhint">ابدأ المكالمة لتفعيل زر التحدث، أو اكتب مباشرة في الأسفل.</div>
+    <div class="linkrow" id="linkRow">
+      <input id="linkBox" type="text" readonly aria-label="رابط المكالمة">
+      <button id="copyLinkBtn" class="ghost small" type="button">📋 نسخ الرابط</button>
+      <button id="newLinkBtn" class="ghost small" type="button">🔄 رابط جديد</button>
+    </div>
+  </section>
+
+  <section class="incoming" id="incoming" hidden>
+    <span>📞 مكالمة واردة من رابطك</span>
+    <div class="bar">
+      <button id="acceptBtn" class="call" type="button">✅ رد</button>
+      <button id="declineBtn" class="ghost" type="button">رفض</button>
+    </div>
   </section>
 
   <div class="toolbar">
@@ -331,6 +359,7 @@
   </p>
 </main>
 
+<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.5/dist/peerjs.min.js"></script>
 <script>
 (() => {
   'use strict';
@@ -398,6 +427,13 @@
     copy: $('copyBtn'),
     clear: $('clearBtn'),
     install: $('installBtn'),
+    linkRow: $('linkRow'),
+    linkBox: $('linkBox'),
+    copyLink: $('copyLinkBtn'),
+    newLink: $('newLinkBtn'),
+    incoming: $('incoming'),
+    accept: $('acceptBtn'),
+    decline: $('declineBtn'),
   };
 
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition || null;
@@ -445,6 +481,300 @@
     noticeTimer = setTimeout(() => { ui.notice.hidden = true; }, ms);
   }
 
+  /* ---------- المكالمة الصوتية عبر الرابط ---------- */
+  const CALL_KEY = 'interpreter-call-id';
+  let role = null;              // 'host' صاحب الرابط | 'guest' الزائر | null
+  let guestHostId = null;       // معرّف صاحب الرابط إذا فُتح الرابط من زائر
+  let peer = null;              // اتصال الشبكة الحالي
+  let dataConn = null;          // قناة الرسائل النصية
+  let mediaConn = null;         // قناة الصوت
+  let pendingIncoming = null;   // مكالمة واردة تنتظر الرد
+  let localStream = null;       // ميكروفون هذا الجهاز داخل المكالمة
+  let connected = false;        // قناة الرسائل مفتوحة فعلًا
+  const remoteAudio = new Audio();
+  remoteAudio.autoplay = true;
+
+  function loadId() {
+    try { return localStorage.getItem(CALL_KEY) || ''; } catch (_) { return ''; }
+  }
+  function saveId(id) {
+    try { localStorage.setItem(CALL_KEY, id); } catch (_) {}
+  }
+  function makeId() {
+    const chars = 'abcdefghijklmnopqrstuvwxyz0123456789';
+    const bytes = new Uint8Array(12);
+    crypto.getRandomValues(bytes);
+    let s = 'ar';
+    for (const b of bytes) s += chars[b % chars.length];
+    return s;
+  }
+  function callLink() {
+    const id = loadId();
+    return id ? location.origin + location.pathname + '?call=' + id : '';
+  }
+  function callLabel() {
+    if (callActive) return '⏹ إنهاء المكالمة';
+    return guestHostId ? '📞 اتصل بالمتحدث' : '📞 ابدأ المكالمة';
+  }
+  function stateLabel() {
+    if (callActive && connected) return muted ? 'المكالمة جارية · الميكروفون مكتوم' : 'المكالمة جارية';
+    if (callActive) return role === 'guest' ? 'جارٍ الاتصال بالمتحدث…' : 'بانتظار المتصل عبر الرابط';
+    return guestHostId ? 'جاهز للاتصال بالمتحدث' : 'المكالمة متوقفة';
+  }
+  function hintText() {
+    if (!SR) return 'الكتابة متاحة في أي وقت، والميكروفون غير متاح في هذا المتصفح.';
+    if (guestHostId) return 'اختر لغتك من الإعدادات أعلاه، ثم اضغط «اتصل بالمتحدث» واسمح بالميكروفون.';
+    return 'ابدأ المكالمة ثم شارك الرابط. من يفتحه يتصل بك.';
+  }
+  function syncRemoteAudio() {
+    // نكتم صوت الطرف الآخر أثناء استماع الميكروفون أو تشغيل الترجمة، حتى لا يُلتقط ويُترجم من جديد
+    remoteAudio.muted = listenSide !== null || speaking;
+  }
+  function setLocalMic(on) {
+    if (localStream) localStream.getAudioTracks().forEach((t) => { t.enabled = on; });
+  }
+  function showIncoming(on) {
+    ui.incoming.hidden = !on;
+  }
+
+  function initCallMode() {
+    const raw = new URLSearchParams(location.search).get('call') || '';
+    const valid = /^[a-z0-9]{4,64}$/i.test(raw);
+    guestHostId = valid && raw !== loadId() ? raw : null;
+    if (!guestHostId && !loadId()) saveId(makeId());   // رابط ثابت لصاحب الصفحة
+    if (guestHostId) notify('فتحت رابط مكالمة. اختر لغتك ثم اضغط «اتصل بالمتحدث».', '', 7000);
+  }
+
+  function startSession() {
+    if (typeof window.Peer !== 'function') {
+      notify('تعذّر تحميل خدمة المكالمات. تحقق من الإنترنت ثم أعد تحميل الصفحة.', 'err', 7000);
+      return;
+    }
+    startCall();
+    role = guestHostId ? 'guest' : 'host';
+    refreshCall();
+    if (role === 'guest') {
+      openPeer(null, () => { guestConnect(); });
+    } else {
+      let id = loadId();
+      if (!id) { id = makeId(); saveId(id); }
+      openPeer(id, () => { refreshCall(); });
+    }
+  }
+
+  function openPeer(id, onOpen) {
+    let p = null;
+    try {
+      p = id ? new window.Peer(id) : new window.Peer();
+    } catch (_) {
+      dropSession('تعذّر بدء خدمة المكالمات على هذا المتصفح.');
+      return;
+    }
+    peer = p;
+    p.on('open', (myId) => { if (peer === p && onOpen) onOpen(myId); });
+    p.on('connection', (conn) => { if (peer === p) attachData(conn); });
+    p.on('call', (call) => { if (peer === p) receiveCall(call); });
+    p.on('error', (err) => { if (peer === p) peerError(err); });
+    p.on('disconnected', () => { if (peer === p && !p.destroyed) { try { p.reconnect(); } catch (_) {} } });
+  }
+
+  function peerError(err) {
+    const type = err && err.type;
+    if (type === 'unavailable-id' && role === 'host') {
+      // الرابط محجوز في الخدمة: نُنشئ رابطًا جديدًا تلقائيًا ونخبر صاحبه
+      try { if (peer) peer.destroy(); } catch (_) {}
+      peer = null;
+      const fresh = makeId();
+      saveId(fresh);
+      notify('الرابط السابق ما زال مستخدمًا، لذلك أُنشئ رابط جديد. انسخه من الأعلى.', '', 8000);
+      openPeer(fresh, () => { refreshCall(); });
+      return;
+    }
+    if (type === 'peer-unavailable') {
+      dropSession('المتصل غير متاح الآن. تأكد أن صاحب الرابط فاتح الصفحة وضغط «ابدأ المكالمة».');
+      return;
+    }
+    dropSession('تعذّر الاتصال بخدمة المكالمات. تحقق من الإنترنت ثم أعد المحاولة.');
+  }
+
+  function dropSession(msg) {
+    if (!callActive) return;
+    callActive = false;
+    callStart = null;
+    muted = false;
+    stopTimer();
+    stopListening();
+    clearSpeech();
+    endSession();
+    refreshCall();
+    refreshMics();
+    refreshStatus();
+    if (msg) notify(msg, 'err', 8000);
+  }
+
+  function endSession() {
+    resetPeerLinks();
+    const p = peer;
+    peer = null;
+    role = null;
+    if (p) { try { p.destroy(); } catch (_) {} }
+  }
+
+  function resetPeerLinks() {
+    const d = dataConn, m = mediaConn, i = pendingIncoming;
+    dataConn = null;
+    mediaConn = null;
+    pendingIncoming = null;
+    connected = false;
+    try { if (d) d.close(); } catch (_) {}
+    try { if (m) m.close(); } catch (_) {}
+    try { if (i) i.close(); } catch (_) {}
+    if (localStream) { localStream.getTracks().forEach((t) => t.stop()); localStream = null; }
+    remoteAudio.srcObject = null;
+    showIncoming(false);
+  }
+
+  function remoteLeft() {
+    if (!callActive) return;
+    if (role === 'host') {
+      // صاحب الرابط يبقى جاهزًا لمتصل جديد
+      resetPeerLinks();
+      refreshCall();
+      refreshMics();
+      refreshStatus();
+      notify('أنهى الطرف الآخر المكالمة. الرابط ما زال جاهزًا لمتصل جديد.', '', 7000);
+    } else {
+      dropSession('أنهى المتحدث المكالمة.');
+    }
+  }
+
+  function attachData(conn) {
+    if (dataConn) { try { conn.close(); } catch (_) {} return; }   // مشغول بمكالمة أخرى
+    dataConn = conn;
+    conn.on('open', () => {
+      if (dataConn !== conn) return;
+      connected = true;
+      notify('تم الاتصال. كلامك يُترجم ويصل للطرف الآخر.', '', 5000);
+      refreshCall();
+      refreshMics();
+      refreshStatus();
+    });
+    conn.on('data', (msg) => { if (dataConn === conn) onRemoteData(msg); });
+    conn.on('close', () => { if (dataConn === conn) remoteLeft(); });
+    conn.on('error', () => { if (dataConn === conn) remoteLeft(); });
+  }
+
+  function attachMedia(call) {
+    mediaConn = call;
+    call.on('stream', (rs) => {
+      remoteAudio.srcObject = rs;
+      remoteAudio.play().catch(() => {});
+      syncRemoteAudio();
+    });
+    call.on('close', () => { if (mediaConn === call) mediaConn = null; });
+    call.on('error', () => { if (mediaConn === call) mediaConn = null; });
+  }
+
+  function receiveCall(call) {
+    if (mediaConn || pendingIncoming) { try { call.close(); } catch (_) {} return; }   // مشغول
+    pendingIncoming = call;
+    showIncoming(true);
+    call.on('close', () => {
+      if (pendingIncoming === call) { pendingIncoming = null; showIncoming(false); }
+    });
+  }
+
+  async function acceptIncoming() {
+    const call = pendingIncoming;
+    if (!call) return;
+    pendingIncoming = null;
+    showIncoming(false);
+    let stream = null;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+    } catch (_) {
+      notify('الميكروفون غير متاح، ستصل الرسائل المترجمة فقط.', 'err', 6000);
+    }
+    if (stream) { localStream = stream; setLocalMic(!muted); }
+    try { call.answer(stream || undefined); } catch (_) {}
+    attachMedia(call);
+  }
+
+  function declineIncoming() {
+    const call = pendingIncoming;
+    pendingIncoming = null;
+    showIncoming(false);
+    try { if (call) call.close(); } catch (_) {}
+  }
+
+  async function guestConnect() {
+    const p = peer;
+    if (!p || role !== 'guest') return;
+    const hostId = guestHostId;
+    attachData(p.connect(hostId, { reliable: true }));
+    let stream = null;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+    } catch (_) {
+      notify('الميكروفون غير متاح، ستصل الرسائل المترجمة فقط.', 'err', 6000);
+    }
+    if (peer !== p || role !== 'guest') {
+      if (stream) stream.getTracks().forEach((t) => t.stop());
+      return;
+    }
+    if (stream) {
+      localStream = stream;
+      setLocalMic(!muted);
+      attachMedia(p.call(hostId, stream));
+    }
+  }
+
+  function sendToPeer(side, text) {
+    const mine = side === 'arabic' ? AR : currentLang();
+    const entry = {
+      side, mine: true, remote: false,
+      lang: mine.name, to: '', toSpeech: '',
+      time: Date.now(), original: text, translated: '',
+    };
+    const view = addMessage(entry);
+    transcript.push(entry);
+    try {
+      dataConn.send({ type: 'msg', text, lang: mine.code });
+      view.setSent();
+    } catch (_) {
+      view.setError('تعذّر الإرسال. تحقق من الاتصال.');
+    }
+  }
+
+  async function onRemoteData(msg) {
+    if (!msg || msg.type !== 'msg' || typeof msg.text !== 'string') return;
+    const text = msg.text.trim().slice(0, 2000);
+    if (!text) return;
+    const from = msg.lang === AR.code ? AR : (LANGS.find((l) => l.code === msg.lang) || currentLang());
+    const to = role === 'host' ? AR : currentLang();
+    const entry = {
+      side: from.code === AR.code ? 'arabic' : 'foreign',
+      mine: false, remote: true,
+      lang: from.name, to: to.name, toSpeech: to.speech,
+      time: Date.now(), original: text, translated: '',
+    };
+    const view = addMessage(entry);
+    pending++;
+    refreshStatus();
+    try {
+      const out = await translate(text, from, to);
+      entry.translated = out;
+      transcript.push(entry);
+      view.setDone(out);
+      if (ui.auto.checked && HAS_TTS) enqueueSpeak(out, to.speech);
+    } catch (err) {
+      view.setError((err && err.message) || 'تعذّرت الترجمة. حاول مرة أخرى.');
+    } finally {
+      pending--;
+      refreshStatus();
+    }
+  }
+
   /* ---------- المؤقت والمكالمة ---------- */
   function tick() {
     if (callStart) ui.timer.textContent = fmtDuration(Date.now() - callStart);
@@ -461,18 +791,16 @@
 
   function refreshCall() {
     ui.callBar.classList.toggle('active', callActive);
-    ui.callBtn.textContent = callActive ? '⏹ إنهاء المكالمة' : '📞 ابدأ المكالمة';
+    ui.callBtn.textContent = callLabel();
     ui.callBtn.classList.toggle('end', callActive);
-    ui.callState.textContent = callActive
-      ? (muted ? 'المكالمة جارية · الميكروفون مكتوم' : 'المكالمة جارية')
-      : 'المكالمة متوقفة';
+    ui.callState.textContent = stateLabel();
     ui.muteBtn.hidden = !callActive || !SR;
     ui.muteBtn.textContent = muted ? '🎙 إلغاء الكتم' : '🔇 كتم الميكروفون';
     ui.muteBtn.setAttribute('aria-pressed', String(muted));
+    ui.linkRow.hidden = guestHostId !== null;
+    ui.linkBox.value = callLink();
     ui.callHint.hidden = callActive;
-    ui.callHint.textContent = SR
-      ? 'ابدأ المكالمة لتفعيل زر التحدث، أو اكتب مباشرة في الأسفل.'
-      : 'الكتابة متاحة في أي وقت، والميكروفون غير متاح في هذا المتصفح.';
+    ui.callHint.textContent = hintText();
   }
 
   function startCall() {
@@ -496,6 +824,7 @@
     stopTimer();
     stopListening();
     clearSpeech();
+    endSession();
     ui.timer.textContent = dur;
     refreshCall();
     refreshMics();
@@ -506,6 +835,7 @@
   function toggleMute() {
     if (!callActive) return;
     muted = !muted;
+    setLocalMic(!muted);
     if (muted) stopListening();
     refreshCall();
     refreshMics();
@@ -515,6 +845,7 @@
 
   /* ---------- الحالة المعروضة ---------- */
   function refreshStatus() {
+    syncRemoteAudio();
     let text = 'جاهز';
     let cls = 'pill';
     if (speaking) {
@@ -527,7 +858,7 @@
       text = 'جارٍ الترجمة…';
       cls += ' busy';
     } else if (callActive) {
-      text = muted ? 'المكالمة جارية · مكتوم' : 'المكالمة جارية';
+      text = connected ? (muted ? 'المكالمة جارية · مكتوم' : 'المكالمة جارية') : 'بانتظار الاتصال';
       cls += ' live';
     }
     ui.status.textContent = text;
@@ -536,6 +867,7 @@
   }
 
   function refreshMics() {
+    syncRemoteAudio();
     for (const [btn, side] of [[ui.micF, 'foreign'], [ui.micA, 'arabic']]) {
       const on = listenSide === side;
       btn.hidden = !SR;
@@ -728,6 +1060,7 @@
   }
 
   async function handleSpeech(side, text) {
+    if (connected && dataConn) { sendToPeer(side, text); return; }
     const f = currentLang();
     const from = side === 'foreign' ? f : AR;
     const to = side === 'foreign' ? AR : f;
@@ -777,7 +1110,9 @@
   function addMessage(entry) {
     ui.empty.hidden = true;
     const card = make('article', 'msg ' + (entry.side === 'foreign' ? 'foreign' : 'arabic'));
-    const who = entry.side === 'foreign' ? 'المتحدث الأجنبي · ' + entry.lang : 'أنت · العربية';
+    const who = entry.mine ? 'أنت · ' + entry.lang
+      : entry.remote ? 'الطرف الآخر · ' + entry.lang
+      : (entry.side === 'foreign' ? 'المتحدث الأجنبي · ' + entry.lang : 'أنت · العربية');
     const orig = make('div', 'orig', entry.original);
     orig.dir = 'auto';
     const tr = make('div', 'trans pending', 'جارٍ الترجمة…');
@@ -796,6 +1131,11 @@
         bar.appendChild(smallBtn('📋 نسخ', () => copyText(text)));
         bar.hidden = false;
         ui.log.scrollTop = ui.log.scrollHeight;
+      },
+      setSent() {
+        tr.className = 'trans';
+        tr.textContent = '✓ أُرسلت للطرف الآخر';
+        bar.hidden = true;
       },
       setError(msg) {
         tr.className = 'trans error';
@@ -897,7 +1237,16 @@
   }
 
   /* ---------- الأحداث ---------- */
-  ui.callBtn.addEventListener('click', () => { if (callActive) endCall(); else startCall(); });
+  ui.callBtn.addEventListener('click', () => { if (callActive) endCall(); else startSession(); });
+  ui.accept.addEventListener('click', acceptIncoming);
+  ui.decline.addEventListener('click', declineIncoming);
+  ui.copyLink.addEventListener('click', () => copyText(callLink()));
+  ui.newLink.addEventListener('click', () => {
+    if (callActive) { notify('أنهِ المكالمة أولًا قبل تغيير الرابط.', 'err', 4000); return; }
+    saveId(makeId());
+    refreshCall();
+    notify('تم إنشاء رابط جديد. الرابط القديم لن يعمل.', '', 5000);
+  });
   ui.muteBtn.addEventListener('click', toggleMute);
   ui.micF.addEventListener('click', () => toggleMic('foreign'));
   ui.micA.addEventListener('click', () => toggleMic('arabic'));
@@ -980,6 +1329,7 @@
   refreshEngine();
   if (HAS_TTS) window.speechSynthesis.getVoices();   // تحميل قائمة الأصوات مبكرًا
   if (!SR) notify('متصفحك لا يدعم التعرف على الصوت. استخدم Chrome أو Edge، أو اكتب النص يدويًا.', '', 10000);
+  initCallMode();
   refreshCall();
   refreshMics();
   refreshStatus();
