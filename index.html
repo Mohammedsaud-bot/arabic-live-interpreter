@@ -1,0 +1,955 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>المترجم الفوري</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Tajawal:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #f4f6f9;
+    --panel: #ffffff;
+    --ink: #17202c;
+    --muted: #5d6878;
+    --line: #dfe5ee;
+    --foreign: #1d4ed8;
+    --arabic: #0f766e;
+    --arabic-soft: #f0fbf9;
+    --danger: #b42318;
+    --danger-soft: #fdecea;
+    --warn-soft: #fff7e0;
+    --live: #16a34a;
+    --radius: 14px;
+    color-scheme: light;
+  }
+  [hidden] { display: none !important; }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    background: var(--bg);
+    color: var(--ink);
+    font-family: Tajawal, "Segoe UI", Tahoma, "Noto Sans Arabic", system-ui, sans-serif;
+    font-size: 16px;
+    line-height: 1.6;
+  }
+  header.top {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 12px;
+    padding: 14px 18px;
+    background: var(--panel);
+    border-bottom: 1px solid var(--line);
+  }
+  .top h1 { margin: 0; font-size: 20px; font-weight: 700; }
+  .top .sub { color: var(--muted); font-size: 13px; }
+  .pill {
+    margin-inline-start: auto;
+    padding: 5px 12px;
+    border-radius: 999px;
+    background: #eef1f5;
+    color: var(--muted);
+    font-size: 13px;
+    white-space: nowrap;
+  }
+  .pill.live { background: #dcfce7; color: #166534; }
+  .pill.busy { background: var(--warn-soft); color: #7a5200; }
+  .settings {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: 12px 18px;
+    padding: 12px 18px;
+    background: var(--panel);
+    border-bottom: 1px solid var(--line);
+  }
+  .field { display: flex; flex-direction: column; gap: 4px; min-width: 200px; font-size: 13px; color: var(--muted); }
+  select, textarea, input[type=email], input[type=password] {
+    width: 100%;
+    font: inherit;
+    font-size: 15px;
+    color: var(--ink);
+    background: #fff;
+    border: 1px solid #c4cdd9;
+    border-radius: 10px;
+    padding: 9px 11px;
+    outline: none;
+  }
+  select:focus, textarea:focus, input:focus { border-color: var(--arabic); box-shadow: 0 0 0 3px rgba(15,118,110,.15); }
+  .check { display: flex; align-items: center; gap: 8px; padding-bottom: 9px; font-size: 14px; cursor: pointer; }
+  .check input { width: 18px; height: 18px; accent-color: var(--arabic); }
+  .notice {
+    margin: 12px 18px 0;
+    padding: 10px 14px;
+    border: 1px solid #f1dc9c;
+    border-radius: 10px;
+    background: var(--warn-soft);
+    color: #6b4a00;
+    font-size: 14px;
+  }
+  .notice.err { background: var(--danger-soft); color: var(--danger); border-color: #f5c2bd; }
+  main {
+    flex: 1;
+    width: 100%;
+    max-width: 920px;
+    margin: 0 auto;
+    padding: 16px 18px 8px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .callbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px 16px;
+    padding: 12px 14px;
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+  }
+  .callinfo { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+  .dot { width: 10px; height: 10px; border-radius: 50%; background: #9aa5b5; }
+  .callbar.active .dot { background: var(--live); box-shadow: 0 0 0 4px rgba(22,163,74,.18); }
+  .callstate { font-size: 15px; font-weight: 700; }
+  .timer {
+    min-width: 64px;
+    font-size: 20px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    color: var(--muted);
+  }
+  .callbar.active .timer { color: var(--ink); }
+  .callbtns { display: flex; flex-wrap: wrap; gap: 8px; }
+  .callhint { width: 100%; font-size: 13px; color: var(--muted); }
+  .toolbar { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; }
+  .hint { color: var(--muted); font-size: 14px; }
+  .tools { display: flex; flex-wrap: wrap; gap: 8px; }
+  #empty {
+    padding: 30px 18px;
+    text-align: center;
+    color: var(--muted);
+    font-size: 15px;
+    line-height: 1.9;
+    background: var(--panel);
+    border: 1px dashed #c4cdd9;
+    border-radius: var(--radius);
+  }
+  #log {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    min-height: 120px;
+    max-height: 50vh;
+    overflow-y: auto;
+    padding: 2px;
+  }
+  .msg {
+    max-width: 88%;
+    padding: 12px 14px;
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    box-shadow: 0 1px 2px rgba(20,30,50,.05);
+  }
+  .msg.foreign { align-self: flex-start; border-inline-start: 4px solid var(--foreign); }
+  .msg.arabic { align-self: flex-end; border-inline-end: 4px solid var(--arabic); background: var(--arabic-soft); }
+  .meta { margin-bottom: 4px; font-size: 12.5px; color: var(--muted); }
+  .orig { font-size: 15px; color: #3a4556; }
+  .trans { margin-top: 6px; font-size: 18px; font-weight: 500; line-height: 1.75; }
+  .trans.pending { font-size: 15px; font-weight: 400; font-style: italic; color: var(--muted); }
+  .trans.error { font-size: 15px; font-weight: 500; color: var(--danger); }
+  .bar { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+  .composers { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .composer {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 12px;
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-top: 4px solid var(--foreign);
+    border-radius: var(--radius);
+  }
+  .composer.arabic { border-top-color: var(--arabic); }
+  .ctitle { font-size: 15px; font-weight: 700; }
+  .ctitle small { font-size: 13px; font-weight: 400; color: var(--muted); }
+  .row { display: flex; align-items: stretch; gap: 8px; }
+  .row textarea { flex: 1; min-width: 0; min-height: 44px; resize: vertical; }
+  .interim { min-height: 22px; font-size: 14px; font-style: italic; color: var(--muted); }
+  button {
+    font: inherit;
+    font-size: 14px;
+    font-weight: 700;
+    color: #fff;
+    background: var(--arabic);
+    border: 0;
+    border-radius: 10px;
+    padding: 9px 14px;
+    cursor: pointer;
+  }
+  button:disabled { opacity: .5; cursor: not-allowed; }
+  button:focus-visible { outline: 3px solid rgba(15,118,110,.35); outline-offset: 2px; }
+  button.ghost { background: #fff; color: var(--arabic); border: 1px solid #b9d8d3; }
+  button.small { padding: 5px 10px; font-size: 13px; }
+  button.call { background: var(--arabic); min-width: 150px; }
+  button.call.end { background: var(--danger); }
+  button.mic { min-width: 130px; }
+  button.send { min-width: 96px; }
+  .composer.foreign button.mic,
+  .composer.foreign button.send { background: var(--foreign); }
+  .composer button.mic.on { background: var(--danger); animation: pulse 1.3s infinite; }
+  @keyframes pulse {
+    0% { box-shadow: 0 0 0 0 rgba(180,35,24,.45); }
+    70% { box-shadow: 0 0 0 10px rgba(180,35,24,0); }
+    100% { box-shadow: 0 0 0 0 rgba(180,35,24,0); }
+  }
+  .disclaimer { margin: 6px 0 16px; text-align: center; font-size: 13px; color: var(--muted); }
+  @media (max-width: 680px) {
+    .composers { grid-template-columns: 1fr; }
+    .field { min-width: 100%; }
+    .msg { max-width: 100%; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation: none !important; transition: none !important; }
+  }
+</style>
+</head>
+<body>
+
+<header class="top">
+  <div>
+    <h1>المترجم الفوري</h1>
+    <div class="sub">عربي ↔ متعدد اللغات · مكالمة وكتابة</div>
+  </div>
+  <div id="status" class="pill" role="status">جاهز</div>
+</header>
+
+<section class="settings">
+  <label class="field">
+    لغة المتحدث الأجنبي
+    <select id="foreignLang"></select>
+  </label>
+  <label class="field">
+    محرك الترجمة
+    <select id="engine">
+      <option value="mymemory">مجاني (MyMemory)</option>
+      <option value="google">احترافي (Google Cloud Translation)</option>
+    </select>
+  </label>
+  <label class="field" id="gkeyWrap" hidden>
+    مفتاح Google API
+    <input id="gkey" type="password" autocomplete="off" placeholder="يُستخدم في هذه الجلسة فقط">
+  </label>
+  <label class="field" id="mailWrap">
+    بريدك (اختياري، يرفع حد الترجمة المجانية)
+    <input id="email" type="email" autocomplete="off" placeholder="name@example.com">
+  </label>
+  <label class="check">
+    <input id="autoSpeak" type="checkbox" checked>
+    تشغيل الترجمة صوتيًا تلقائيًا
+  </label>
+</section>
+
+<div id="notice" class="notice" hidden></div>
+
+<main>
+  <section class="callbar" id="callBar" aria-label="المكالمة">
+    <div class="callinfo">
+      <span class="dot" aria-hidden="true"></span>
+      <span class="callstate" id="callState">المكالمة متوقفة</span>
+      <span class="timer" id="timer">00:00</span>
+    </div>
+    <div class="callbtns">
+      <button id="muteBtn" class="ghost" type="button" aria-pressed="false" hidden>🔇 كتم الميكروفون</button>
+      <button id="callBtn" class="call" type="button">📞 ابدأ المكالمة</button>
+    </div>
+    <div id="callHint" class="callhint">ابدأ المكالمة لتفعيل زر التحدث، أو اكتب مباشرة في الأسفل.</div>
+  </section>
+
+  <div class="toolbar">
+    <span class="hint">تظهر كل ترجمة نصًا، ويُشغَّل صوتها حسب الخيار أعلاه.</span>
+    <div class="tools">
+      <button id="stopAudio" class="ghost small" type="button" hidden>⏹ إيقاف الصوت</button>
+      <button id="copyBtn" class="ghost small" type="button">📋 نسخ المحضر</button>
+      <button id="clearBtn" class="ghost small" type="button">🗑 مسح</button>
+    </div>
+  </div>
+
+  <div id="empty">
+    ابدأ المكالمة، ثم حين يتحدث المتحدث الأجنبي اضغط «تحدّث» في جهته أو اكتب ما قاله، فتظهر الترجمة العربية نصًا ويُشغَّل صوتها.
+    ولرد المتحدث، اكتب بالعربية أو اضغط «تحدّث» في الجهة الأخرى، فتصله الترجمة بلغته نصًا وصوتًا.
+  </div>
+
+  <div id="log" aria-live="polite"></div>
+
+  <section class="composers">
+    <div class="composer foreign">
+      <div class="ctitle">المتحدث الأجنبي <small id="fLabel"></small></div>
+      <div class="row">
+        <button id="micForeign" class="mic" type="button">🎙 تحدّث</button>
+      </div>
+      <div id="interimForeign" class="interim"></div>
+      <div class="row">
+        <textarea id="typeForeign" rows="2" dir="auto" placeholder="أو اكتب ما قاله بلغته…"></textarea>
+        <button id="sendForeign" class="send" type="button">ترجم</button>
+      </div>
+    </div>
+
+    <div class="composer arabic">
+      <div class="ctitle">ردّك بالعربية</div>
+      <div class="row">
+        <button id="micArabic" class="mic" type="button">🎙 تحدّث</button>
+      </div>
+      <div id="interimArabic" class="interim"></div>
+      <div class="row">
+        <textarea id="typeArabic" rows="2" placeholder="اكتب ردّك بالعربية…"></textarea>
+        <button id="sendArabic" class="send" type="button">أرسل وترجم</button>
+      </div>
+    </div>
+  </section>
+
+  <p class="disclaimer">
+    الترجمة آلية وقد تخطئ في المصطلحات الدقيقة. في المواقف القانونية والطبية والمالية راجِع النص أو استعن بمترجم معتمد.
+    المحادثة لا تُحفظ خارج هذه الصفحة، لكن النصوص تُرسل إلى خدمة الترجمة المختارة.
+  </p>
+</main>
+
+<script>
+(() => {
+  'use strict';
+
+  /* ---------- اللغات ---------- */
+  const AR = { code: 'ar', name: 'العربية', en: 'Arabic', mt: 'ar', speech: 'ar-SA' };
+  const LANGS = [
+    { code: 'bn', name: 'البنغالية', en: 'Bengali', mt: 'bn', speech: 'bn-IN' },
+    { code: 'ur', name: 'الأردية', en: 'Urdu', mt: 'ur', speech: 'ur-PK' },
+    { code: 'hi', name: 'الهندية', en: 'Hindi', mt: 'hi', speech: 'hi-IN' },
+    { code: 'en', name: 'الإنجليزية', en: 'English', mt: 'en', speech: 'en-US' },
+    { code: 'fa', name: 'الفارسية', en: 'Persian (Farsi)', mt: 'fa', speech: 'fa-IR' },
+    { code: 'tr', name: 'التركية', en: 'Turkish', mt: 'tr', speech: 'tr-TR' },
+    { code: 'fr', name: 'الفرنسية', en: 'French', mt: 'fr', speech: 'fr-FR' },
+    { code: 'es', name: 'الإسبانية', en: 'Spanish', mt: 'es', speech: 'es-ES' },
+    { code: 'de', name: 'الألمانية', en: 'German', mt: 'de', speech: 'de-DE' },
+    { code: 'ru', name: 'الروسية', en: 'Russian', mt: 'ru', speech: 'ru-RU' },
+    { code: 'zh', name: 'الصينية (المبسطة)', en: 'Simplified Chinese', mt: 'zh-CN', speech: 'zh-CN' },
+    { code: 'ja', name: 'اليابانية', en: 'Japanese', mt: 'ja', speech: 'ja-JP' },
+    { code: 'ko', name: 'الكورية', en: 'Korean', mt: 'ko', speech: 'ko-KR' },
+    { code: 'id', name: 'الإندونيسية', en: 'Indonesian', mt: 'id', speech: 'id-ID' },
+    { code: 'ms', name: 'الملايوية', en: 'Malay', mt: 'ms', speech: 'ms-MY' },
+    { code: 'tl', name: 'الفلبينية (التاغالوغ)', en: 'Filipino (Tagalog)', mt: 'tl', speech: 'fil-PH' },
+    { code: 'ta', name: 'التاميلية', en: 'Tamil', mt: 'ta', speech: 'ta-IN' },
+    { code: 'te', name: 'التيلجوية', en: 'Telugu', mt: 'te', speech: 'te-IN' },
+    { code: 'ml', name: 'المالايالامية', en: 'Malayalam', mt: 'ml', speech: 'ml-IN' },
+    { code: 'ne', name: 'النيبالية', en: 'Nepali', mt: 'ne', speech: 'ne-NP' },
+    { code: 'th', name: 'التايلاندية', en: 'Thai', mt: 'th', speech: 'th-TH' },
+    { code: 'vi', name: 'الفيتنامية', en: 'Vietnamese', mt: 'vi', speech: 'vi-VN' },
+    { code: 'pt', name: 'البرتغالية', en: 'Portuguese', mt: 'pt', speech: 'pt-BR' },
+    { code: 'it', name: 'الإيطالية', en: 'Italian', mt: 'it', speech: 'it-IT' },
+    { code: 'sw', name: 'السواحيلية', en: 'Swahili', mt: 'sw', speech: 'sw-KE' },
+  ];
+
+  /* ---------- عناصر الصفحة ---------- */
+  const $ = (id) => document.getElementById(id);
+  const ui = {
+    foreign: $('foreignLang'),
+    fLabel: $('fLabel'),
+    engine: $('engine'),
+    gkey: $('gkey'),
+    gkeyWrap: $('gkeyWrap'),
+    email: $('email'),
+    mailWrap: $('mailWrap'),
+    auto: $('autoSpeak'),
+    status: $('status'),
+    notice: $('notice'),
+    callBar: $('callBar'),
+    callState: $('callState'),
+    timer: $('timer'),
+    callBtn: $('callBtn'),
+    muteBtn: $('muteBtn'),
+    callHint: $('callHint'),
+    empty: $('empty'),
+    log: $('log'),
+    micF: $('micForeign'),
+    micA: $('micArabic'),
+    intF: $('interimForeign'),
+    intA: $('interimArabic'),
+    typeF: $('typeForeign'),
+    typeA: $('typeArabic'),
+    sendF: $('sendForeign'),
+    sendA: $('sendArabic'),
+    stop: $('stopAudio'),
+    copy: $('copyBtn'),
+    clear: $('clearBtn'),
+  };
+
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition || null;
+  const HAS_TTS = ('speechSynthesis' in window) && ('SpeechSynthesisUtterance' in window);
+
+  /* ---------- الحالة ---------- */
+  const transcript = [];
+  let callActive = false;
+  let callStart = null;
+  let muted = false;
+  let timerId = null;
+  let listenSide = null;            // الجهة التي يُفترض أن تستمع الآن
+  let rec = null;                   // جلسة التعرف الحالية
+  let paused = false;               // التعرف متوقف مؤقتًا أثناء تشغيل الصوت
+  let speaking = false;             // يوجد صوت يُشغَّل الآن
+  const speakQueue = [];
+  let currentUtter = null;          // نحتفظ بمرجع الإنطاق حتى لا يجمعه المتصفح قبل انتهائه
+  let pending = 0;                  // ترجمات قيد التنفيذ
+  let noticeTimer = null;
+  const warnedVoices = new Set();
+
+  const make = (tag, cls, text) => {
+    const n = document.createElement(tag);
+    if (cls) n.className = cls;
+    if (text !== undefined) n.textContent = text;
+    return n;
+  };
+  const fmtTime = (t) => new Date(t).toLocaleTimeString('ar-SA', { hour: '2-digit', minute: '2-digit' });
+  const currentLang = () => LANGS.find((l) => l.code === ui.foreign.value) || LANGS[0];
+
+  function fmtDuration(ms) {
+    const s = Math.max(0, Math.floor(ms / 1000));
+    const h = Math.floor(s / 3600);
+    const m = Math.floor((s % 3600) / 60);
+    const sec = s % 60;
+    const pad = (n) => String(n).padStart(2, '0');
+    return (h ? h + ':' : '') + pad(m) + ':' + pad(sec);
+  }
+
+  function notify(msg, kind = '', ms = 6000) {
+    ui.notice.textContent = msg;
+    ui.notice.className = 'notice' + (kind ? ' ' + kind : '');
+    ui.notice.hidden = false;
+    clearTimeout(noticeTimer);
+    noticeTimer = setTimeout(() => { ui.notice.hidden = true; }, ms);
+  }
+
+  /* ---------- المؤقت والمكالمة ---------- */
+  function tick() {
+    if (callStart) ui.timer.textContent = fmtDuration(Date.now() - callStart);
+  }
+  function stopTimer() {
+    if (timerId) clearInterval(timerId);
+    timerId = null;
+  }
+  function startTimer() {
+    stopTimer();
+    tick();
+    timerId = setInterval(tick, 1000);
+  }
+
+  function refreshCall() {
+    ui.callBar.classList.toggle('active', callActive);
+    ui.callBtn.textContent = callActive ? '⏹ إنهاء المكالمة' : '📞 ابدأ المكالمة';
+    ui.callBtn.classList.toggle('end', callActive);
+    ui.callState.textContent = callActive
+      ? (muted ? 'المكالمة جارية · الميكروفون مكتوم' : 'المكالمة جارية')
+      : 'المكالمة متوقفة';
+    ui.muteBtn.hidden = !callActive || !SR;
+    ui.muteBtn.textContent = muted ? '🎙 إلغاء الكتم' : '🔇 كتم الميكروفون';
+    ui.muteBtn.setAttribute('aria-pressed', String(muted));
+    ui.callHint.hidden = callActive;
+    ui.callHint.textContent = SR
+      ? 'ابدأ المكالمة لتفعيل زر التحدث، أو اكتب مباشرة في الأسفل.'
+      : 'الكتابة متاحة في أي وقت، والميكروفون غير متاح في هذا المتصفح.';
+  }
+
+  function startCall() {
+    if (callActive) return;
+    callActive = true;
+    callStart = Date.now();
+    muted = false;
+    startTimer();
+    refreshCall();
+    refreshMics();
+    refreshStatus();
+    notify('بدأت المكالمة. اضغط «تحدّث» للكلام، أو اكتب مباشرة.', '', 4000);
+  }
+
+  function endCall() {
+    if (!callActive) return;
+    const dur = fmtDuration(Date.now() - callStart);
+    callActive = false;
+    callStart = null;
+    muted = false;
+    stopTimer();
+    stopListening();
+    clearSpeech();
+    ui.timer.textContent = dur;
+    refreshCall();
+    refreshMics();
+    refreshStatus();
+    notify('انتهت المكالمة. المدة ' + dur + '، وعدد الترجمات ' + transcript.length + '.', '', 8000);
+  }
+
+  function toggleMute() {
+    if (!callActive) return;
+    muted = !muted;
+    if (muted) stopListening();
+    refreshCall();
+    refreshMics();
+    refreshStatus();
+    notify(muted ? 'الميكروفون مكتوم. اضغط «إلغاء الكتم» للمتابعة.' : 'أُلغي الكتم. اضغط «تحدّث» للكلام.', '', 3000);
+  }
+
+  /* ---------- الحالة المعروضة ---------- */
+  function refreshStatus() {
+    let text = 'جاهز';
+    let cls = 'pill';
+    if (speaking) {
+      text = 'يتم تشغيل الصوت';
+      cls += ' busy';
+    } else if (listenSide) {
+      text = listenSide === 'foreign' ? 'يستمع إلى المتحدث الأجنبي' : 'يستمع إلى ردّك بالعربية';
+      cls += ' live';
+    } else if (pending > 0) {
+      text = 'جارٍ الترجمة…';
+      cls += ' busy';
+    } else if (callActive) {
+      text = muted ? 'المكالمة جارية · مكتوم' : 'المكالمة جارية';
+      cls += ' live';
+    }
+    ui.status.textContent = text;
+    ui.status.className = cls;
+    ui.stop.hidden = !speaking && speakQueue.length === 0;
+  }
+
+  function refreshMics() {
+    for (const [btn, side] of [[ui.micF, 'foreign'], [ui.micA, 'arabic']]) {
+      const on = listenSide === side;
+      btn.hidden = !SR;
+      btn.classList.toggle('on', on);
+      btn.textContent = on ? '⏹ إيقاف' : '🎙 تحدّث';
+      btn.disabled = !callActive || muted;
+    }
+  }
+
+  function setInterim(side, text) {
+    const node = side === 'foreign' ? ui.intF : side === 'arabic' ? ui.intA : null;
+    if (node) node.textContent = text || '';
+  }
+
+  /* ---------- الاستماع ---------- */
+  function micErrorText(code) {
+    switch (code) {
+      case 'not-allowed':
+      case 'service-not-allowed':
+        return 'الميكروفون محظور. اسمح بالوصول من إعدادات المتصفح ثم حاول مجددًا.';
+      case 'language-not-supported':
+        return 'التعرف الصوتي غير متاح لهذه اللغة في متصفحك. اكتب النص يدويًا.';
+      case 'network':
+        return 'تعذّر الوصول إلى خدمة التعرف الصوتي. تحقق من الاتصال بالإنترنت.';
+      case 'audio-capture':
+        return 'لم يُعثر على ميكروفون متصل بالجهاز.';
+      case 'start':
+        return 'تعذّر بدء الاستماع. حاول مرة أخرى.';
+      default:
+        return 'خطأ في التعرف الصوتي: ' + code;
+    }
+  }
+
+  function startRec() {
+    if (!SR || !listenSide || paused || muted || !callActive || rec) return;
+    const side = listenSide;
+    const r = new SR();
+    r.lang = side === 'foreign' ? currentLang().speech : AR.speech;
+    r.continuous = true;
+    r.interimResults = true;
+    r.maxAlternatives = 1;
+
+    r.onresult = (e) => {
+      let interim = '';
+      for (let i = e.resultIndex; i < e.results.length; i++) {
+        const res = e.results[i];
+        const said = res[0].transcript.trim();
+        if (res.isFinal) {
+          if (said) handleSpeech(side, said);
+        } else {
+          interim += res[0].transcript;
+        }
+      }
+      setInterim(side, interim);
+    };
+
+    r.onerror = (e) => {
+      const code = e.error;
+      if (code === 'no-speech' || code === 'aborted') return;
+      listenSide = null;                    // لا نعيد المحاولة بعد الأخطاء الجسيمة
+      notify(micErrorText(code), 'err', 7000);
+    };
+
+    r.onend = () => {
+      if (rec === r) rec = null;
+      setInterim(side, '');
+      if (listenSide && !paused && !muted && callActive) setTimeout(startRec, 250);
+      refreshMics();
+      refreshStatus();
+    };
+
+    rec = r;
+    try {
+      r.start();
+    } catch (_) {
+      rec = null;
+      listenSide = null;
+      notify(micErrorText('start'), 'err', 6000);
+    }
+    refreshMics();
+    refreshStatus();
+  }
+
+  function stopRec() {
+    if (rec) { try { rec.stop(); } catch (_) {} }
+  }
+
+  function stopListening() {
+    listenSide = null;
+    stopRec();
+    refreshMics();
+    refreshStatus();
+  }
+
+  function toggleMic(side) {
+    if (!SR) return;
+    if (!callActive) { notify('ابدأ المكالمة أولًا لتفعيل الميكروفون.', '', 3000); return; }
+    if (muted) { notify('الميكروفون مكتوم. ألغِ الكتم أولًا.', '', 3000); return; }
+    if (listenSide === side) {
+      stopListening();
+      return;
+    }
+    listenSide = side;
+    if (rec) stopRec();       // عند انتهاء الجلسة الحالية تبدأ الجلسة الجديدة بالجهة المختارة
+    else startRec();
+    refreshMics();
+    refreshStatus();
+  }
+
+  function pauseForAudio() {
+    paused = true;
+    if (rec) { try { rec.abort(); } catch (_) {} }
+  }
+
+  function resumeAfterAudio() {
+    paused = false;
+    if (listenSide && !rec) setTimeout(startRec, 250);
+  }
+
+  /* ---------- الترجمة ---------- */
+  function splitBytes(text, maxBytes) {
+    const enc = new TextEncoder();
+    const parts = [];
+    let cur = '';
+    for (const w of text.split(/(\s+)/)) {
+      if (cur && enc.encode(cur + w).length > maxBytes) {
+        parts.push(cur.trim());
+        cur = w;
+      } else {
+        cur += w;
+      }
+    }
+    if (cur.trim()) parts.push(cur.trim());
+    return parts.length ? parts : [text];
+  }
+
+  async function translateMyMemory(text, from, to) {
+    const mail = ui.email.value.trim();
+    const out = [];
+    for (const part of splitBytes(text, 450)) {
+      const p = new URLSearchParams({ q: part, langpair: from.mt + '|' + to.mt });
+      if (mail) p.set('de', mail);
+      let res;
+      try {
+        res = await fetch('https://api.mymemory.translated.net/get?' + p.toString());
+      } catch (_) {
+        throw new Error('تعذّر الاتصال بخدمة الترجمة. تحقق من الإنترنت.');
+      }
+      const data = await res.json().catch(() => ({}));
+      if (String(data.responseStatus) !== '200') {
+        const detail = String(data.responseDetails || '');
+        if (/WARNING|QUOTA|LIMIT/i.test(detail) || String(data.responseStatus) === '429') {
+          throw new Error('تجاوزت حد الترجمة المجانية لليوم. أضف بريدك في الإعدادات أو استخدم مفتاح Google.');
+        }
+        throw new Error('فشلت الترجمة' + (detail ? ': ' + detail : '.'));
+      }
+      const t = data.responseData && data.responseData.translatedText;
+      if (!t) throw new Error('لم تصل ترجمة. حاول مرة أخرى.');
+      out.push(t);
+    }
+    return out.join(' ');
+  }
+
+  async function translateGoogle(text, from, to, key) {
+    let res;
+    try {
+      res = await fetch('https://translation.googleapis.com/language/translate/v2?key=' + encodeURIComponent(key), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ q: text, source: from.mt, target: to.mt, format: 'text' }),
+      });
+    } catch (_) {
+      throw new Error('تعذّر الاتصال بخدمة Google Translate.');
+    }
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error('Google: ' + ((data.error && data.error.message) || res.status));
+    const t = data.data && data.data.translations && data.data.translations[0] && data.data.translations[0].translatedText;
+    if (!t) throw new Error('لم تصل ترجمة من Google.');
+    return t;
+  }
+
+  function translate(text, from, to) {
+    if (from.code === to.code) return Promise.resolve(text);
+    if (ui.engine.value === 'google') {
+      const key = ui.gkey.value.trim();
+      if (!key) return Promise.reject(new Error('أدخل مفتاح Google Cloud Translation أو اختر المحرك المجاني.'));
+      return translateGoogle(text, from, to, key);
+    }
+    return translateMyMemory(text, from, to);
+  }
+
+  async function handleSpeech(side, text) {
+    const f = currentLang();
+    const from = side === 'foreign' ? f : AR;
+    const to = side === 'foreign' ? AR : f;
+    const entry = {
+      side,
+      lang: f.name,
+      to: to.name,
+      toSpeech: to.speech,
+      time: Date.now(),
+      original: text,
+      translated: '',
+    };
+    const view = addMessage(entry);
+    pending++;
+    refreshStatus();
+    try {
+      const out = await translate(text, from, to);
+      entry.translated = out;
+      transcript.push(entry);
+      view.setDone(out);
+      if (ui.auto.checked && HAS_TTS) enqueueSpeak(out, to.speech);
+    } catch (err) {
+      view.setError((err && err.message) || 'تعذّرت الترجمة. حاول مرة أخرى.');
+    } finally {
+      pending--;
+      refreshStatus();
+    }
+  }
+
+  /* ---------- عرض الرسائل ---------- */
+  function smallBtn(label, onClick) {
+    const b = make('button', 'ghost small', label);
+    b.type = 'button';
+    b.addEventListener('click', onClick);
+    return b;
+  }
+
+  async function copyText(text) {
+    try {
+      await navigator.clipboard.writeText(text);
+      notify('تم النسخ.', '', 2500);
+    } catch (_) {
+      notify('تعذّر النسخ من هذا العرض. انسخ النص يدويًا.', 'err', 4000);
+    }
+  }
+
+  function addMessage(entry) {
+    ui.empty.hidden = true;
+    const card = make('article', 'msg ' + (entry.side === 'foreign' ? 'foreign' : 'arabic'));
+    const who = entry.side === 'foreign' ? 'المتحدث الأجنبي · ' + entry.lang : 'أنت · العربية';
+    const orig = make('div', 'orig', entry.original);
+    orig.dir = 'auto';
+    const tr = make('div', 'trans pending', 'جارٍ الترجمة…');
+    tr.dir = 'auto';
+    const bar = make('div', 'bar');
+    bar.hidden = true;
+    card.append(make('div', 'meta', who + ' · ' + fmtTime(entry.time)), orig, tr, bar);
+    ui.log.appendChild(card);
+    ui.log.scrollTop = ui.log.scrollHeight;
+    return {
+      setDone(text) {
+        tr.className = 'trans';
+        tr.textContent = text;
+        bar.replaceChildren();
+        if (HAS_TTS) bar.appendChild(smallBtn('🔊 استماع', () => enqueueSpeak(text, entry.toSpeech)));
+        bar.appendChild(smallBtn('📋 نسخ', () => copyText(text)));
+        bar.hidden = false;
+        ui.log.scrollTop = ui.log.scrollHeight;
+      },
+      setError(msg) {
+        tr.className = 'trans error';
+        tr.textContent = '⚠ ' + msg;
+      },
+    };
+  }
+
+  /* ---------- تشغيل الصوت ---------- */
+  function pickVoice(tag) {
+    const voices = window.speechSynthesis.getVoices();
+    const norm = (s) => s.toLowerCase().replace('_', '-');
+    const want = norm(tag);
+    const base = want.split('-')[0];
+    const exact = voices.filter((v) => norm(v.lang) === want);
+    const near = voices.filter((v) => norm(v.lang).split('-')[0] === base);
+    const pool = exact.length ? exact : near;
+    return pool.find((v) => /google|microsoft/i.test(v.name)) || pool[0] || null;
+  }
+
+  function splitForSpeech(text, max) {
+    const parts = [];
+    let cur = '';
+    for (const w of text.split(/\s+/)) {
+      if (cur && cur.length + 1 + w.length > max) {
+        parts.push(cur);
+        cur = w;
+      } else {
+        cur = cur ? cur + ' ' + w : w;
+      }
+    }
+    if (cur) parts.push(cur);
+    return parts;
+  }
+
+  function enqueueSpeak(text, tag) {
+    if (!HAS_TTS || !text) return;
+    for (const part of splitForSpeech(text, 900)) speakQueue.push({ text: part, tag });
+    refreshStatus();
+    drainSpeak();
+  }
+
+  function drainSpeak() {
+    if (speaking || !speakQueue.length) return;
+    const job = speakQueue.shift();
+    const u = new SpeechSynthesisUtterance(job.text);
+    currentUtter = u;
+    u.lang = job.tag;
+    u.rate = 1;
+    const voice = pickVoice(job.tag);
+    if (voice) {
+      u.voice = voice;
+    } else if (!warnedVoices.has(job.tag)) {
+      warnedVoices.add(job.tag);
+      notify('لا يتوفر صوت لهذه اللغة على جهازك، وقد يكون النطق غير واضح. ثبّت حزمة اللغة من إعدادات النظام.', 'err', 9000);
+    }
+
+    let finished = false;
+    let watchdog = null;
+    const finish = () => {
+      if (finished) return;
+      finished = true;
+      clearTimeout(watchdog);
+      speaking = false;
+      if (speakQueue.length) drainSpeak();
+      else resumeAfterAudio();
+      refreshStatus();
+    };
+    // احتياط: إن لم يصل حدث الانتهاء، لا يبقى الميكروفون متوقفًا إلى الأبد
+    watchdog = setTimeout(() => {
+      try { window.speechSynthesis.cancel(); } catch (_) {}
+      finish();
+    }, Math.max(8000, job.text.length * 200));
+
+    u.onend = finish;
+    u.onerror = finish;
+    speaking = true;
+    pauseForAudio();
+    refreshStatus();
+    try {
+      window.speechSynthesis.speak(u);
+    } catch (_) {
+      finish();
+    }
+  }
+
+  function clearSpeech() {
+    speakQueue.length = 0;
+    if (HAS_TTS) { try { window.speechSynthesis.cancel(); } catch (_) {} }
+  }
+
+  /* ---------- الإرسال النصي ---------- */
+  function sendTyped(side) {
+    const box = side === 'foreign' ? ui.typeF : ui.typeA;
+    const text = box.value.trim();
+    if (!text) return;
+    box.value = '';
+    handleSpeech(side, text);
+  }
+
+  /* ---------- الأحداث ---------- */
+  ui.callBtn.addEventListener('click', () => { if (callActive) endCall(); else startCall(); });
+  ui.muteBtn.addEventListener('click', toggleMute);
+  ui.micF.addEventListener('click', () => toggleMic('foreign'));
+  ui.micA.addEventListener('click', () => toggleMic('arabic'));
+  ui.sendF.addEventListener('click', () => sendTyped('foreign'));
+  ui.sendA.addEventListener('click', () => sendTyped('arabic'));
+  ui.typeF.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); sendTyped('foreign'); }
+  });
+  ui.typeA.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); sendTyped('arabic'); }
+  });
+  ui.stop.addEventListener('click', () => {
+    clearSpeech();
+    refreshStatus();
+  });
+  ui.copy.addEventListener('click', () => {
+    if (!transcript.length) { notify('لا يوجد محضر بعد.', '', 3000); return; }
+    const lines = transcript.map((e) => {
+      const who = e.side === 'foreign' ? 'المتحدث الأجنبي (' + e.lang + ')' : 'أنت (العربية)';
+      return '[' + fmtTime(e.time) + '] ' + who + ': ' + e.original + '\n    ← ' + e.translated;
+    });
+    copyText(lines.join('\n'));
+  });
+  ui.clear.addEventListener('click', () => {
+    transcript.length = 0;
+    clearSpeech();
+    ui.log.replaceChildren();
+    ui.empty.hidden = false;
+    refreshStatus();
+  });
+  ui.foreign.addEventListener('change', () => {
+    ui.fLabel.textContent = '(' + currentLang().name + ')';
+    // إن كانت جهة المتحدث تستمع، تُعاد بدء الجلسة باللغة الجديدة
+    if (listenSide === 'foreign' && rec) stopRec();
+    refreshStatus();
+  });
+  ui.engine.addEventListener('change', refreshEngine);
+  window.addEventListener('pagehide', () => { stopRec(); clearSpeech(); });
+
+  function refreshEngine() {
+    const google = ui.engine.value === 'google';
+    ui.gkeyWrap.hidden = !google;
+    ui.mailWrap.hidden = google;
+  }
+
+  /* ---------- الإعداد ---------- */
+  for (const l of LANGS) {
+    const o = make('option', '', l.name);
+    o.value = l.code;
+    ui.foreign.appendChild(o);
+  }
+  ui.foreign.value = 'bn';
+  ui.fLabel.textContent = '(' + currentLang().name + ')';
+  refreshEngine();
+  if (HAS_TTS) window.speechSynthesis.getVoices();   // تحميل قائمة الأصوات مبكرًا
+  if (!SR) notify('متصفحك لا يدعم التعرف على الصوت. استخدم Chrome أو Edge، أو اكتب النص يدويًا.', '', 10000);
+  refreshCall();
+  refreshMics();
+  refreshStatus();
+})();
+</script>
+</body>
+</html>
