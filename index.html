@@ -150,6 +150,8 @@
     border: 1px dashed #c4cdd9;
     border-radius: var(--radius);
   }
+  #empty ol { margin: 8px auto 0; padding-inline-start: 22px; max-width: 560px; text-align: start; }
+  #empty li + li { margin-top: 4px; }
   #log {
     display: flex;
     flex-direction: column;
@@ -169,7 +171,7 @@
   }
   .msg.foreign { align-self: flex-start; border-inline-start: 4px solid var(--foreign); }
   .msg.arabic { align-self: flex-end; border-inline-end: 4px solid var(--arabic); background: var(--arabic-soft); }
-  .meta { margin-bottom: 4px; font-size: 12.5px; color: var(--muted); }
+  .meta { margin-bottom: 4px; font-size: 13px; color: var(--muted); }
   .orig { font-size: 15px; color: #3a4556; }
   .trans { margin-top: 6px; font-size: 18px; font-weight: 500; line-height: 1.75; }
   .trans.pending { font-size: 15px; font-weight: 400; font-style: italic; color: var(--muted); }
@@ -203,7 +205,7 @@
     padding: 9px 14px;
     cursor: pointer;
   }
-  button:disabled { opacity: .5; cursor: not-allowed; }
+  button:disabled, button[aria-disabled="true"] { opacity: .5; cursor: not-allowed; }
   button:focus-visible { outline: 3px solid rgba(15,118,110,.35); outline-offset: 2px; }
   button.ghost { background: #fff; color: var(--arabic); border: 1px solid #b9d8d3; }
   button.small { padding: 5px 10px; font-size: 13px; }
@@ -246,6 +248,11 @@
     width: calc(var(--lvl, 0) * 100%); background: rgba(255,255,255,.9);
     transition: width .08s linear; pointer-events: none;
   }
+  /* أهداف اللمس: على الجوال تكون الأزرار 44px على الأقل */
+  @media (pointer: coarse) {
+    button { min-height: 44px; }
+    button.small { min-height: 40px; padding: 8px 12px; }
+  }
   @media (max-width: 680px) {
     .composers { grid-template-columns: 1fr; }
     .field { min-width: 100%; }
@@ -254,15 +261,34 @@
   @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after { animation: none !important; transition: none !important; }
   }
+
+  :root { --bg:#eef3f8; --panel:#fff; --ink:#14243a; --muted:#52647a; --line:#dbe4ed; --arabic:#08796e; --foreign:#2454ba; --radius:20px; }
+  body { background: radial-gradient(ellipse at top right,#dcece9 0,transparent 45%),var(--bg); }
+  header.top { padding:16px max(18px,calc((100% - 1080px)/2)); background:#10283c; color:#fff; border:0; }
+  .top .sub {color:#b9d0df} .top h1 {font-size:23px} .brandmark {display:grid;place-items:center;width:48px;height:48px;border-radius:16px;background:#08796e;color:white;font-size:23px;font-weight:700;flex-shrink:0}
+  .settings {max-width:1080px;width:calc(100% - 32px);margin:16px auto 0;border:1px solid var(--line);border-radius:var(--radius);padding:16px;box-shadow:0 8px 28px #10283c0a}
+  main {max-width:1080px;gap:16px;padding:18px 16px;}
+  .callbar,.composer {padding:20px;box-shadow:0 8px 28px #10283c0a;}
+  .callbar {border-inline-start:4px solid var(--arabic)}
+  .ctitle {font-size:18px} .composer .mic {width:100%;min-height:52px;font-size:16px} .composer textarea {min-height:90px;}
+  button {min-height:44px;transition:filter .15s,transform .15s} button.small {min-height:40px} button:hover {filter:brightness(.94)} button:active {transform:scale(.98)}
+  #empty {border-style:solid;padding:24px;} #empty strong {font-size:20px;color:var(--ink)} #log {min-height:0;max-height:55vh;scrollbar-width:thin} #log:empty {display:none}
+  .msg {overflow-wrap:anywhere} .orig {color:var(--muted)} .toolbar .hint {font-weight:700;color:var(--ink)}
+  .section-label {font-size:12px;font-weight:700;color:var(--muted);letter-spacing:.04em;margin:0} .session-title {font-size:24px;margin:0;line-height:1.4} .session-head {display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+  html[data-theme=dark] {color-scheme:dark;--bg:#0b1725;--panel:#142538;--ink:#edf4fa;--muted:#a9bed1;--line:#30465a;--arabic-soft:#153b3b;--danger:#e76d65;--warn-soft:#44351c;}
+  html[data-theme=dark] body {background:var(--bg)} html[data-theme=dark] select,html[data-theme=dark] textarea,html[data-theme=dark] input,html[data-theme=dark] button.ghost {background:var(--panel);color:var(--ink);border-color:var(--line)} html[data-theme=dark] .incoming {background:var(--panel)} html[data-theme=dark] .notice {color:#ffe6aa} html[data-theme=dark] .pill:not(.live):not(.busy),html[data-theme=dark] .chip:not(.ok):not(.warn) {background:#25394d;color:#dce8f2}
+  @media(max-width:680px){header.top{position:static;padding:12px;gap:8px}.top h1{font-size:19px}.brandmark{width:40px;height:40px}.settings{margin-top:10px}.callbar,.composer{padding:14px}.session-title{font-size:21px}.row textarea{min-width:0}.composer .send{min-width:72px}.tools{gap:6px}}
 </style>
 </head>
 <body>
 
 <header class="top">
+  <div class="brandmark" aria-hidden="true">ع↔</div>
   <div>
     <h1>المترجم الفوري</h1>
     <div class="sub">عربي ↔ متعدد اللغات · مكالمة وكتابة</div>
   </div>
+  <button id="themeToggle" class="ghost small" type="button" aria-pressed="false">الوضع الداكن</button>
   <div id="status" class="pill" role="status">جاهز</div>
   <button id="installBtn" class="ghost small" type="button" hidden>📲 تثبيت التطبيق</button>
 </header>
@@ -294,9 +320,10 @@
   <span id="cloudBadge" class="chip" hidden></span>
 </section>
 
-<div id="notice" class="notice" hidden></div>
+<div role="status" aria-live="polite"><div id="notice" class="notice" hidden></div></div>
 
 <main>
+  <div class="session-head"><div><p class="section-label">مساحة الترجمة المباشرة</p><h2 class="session-title">جلسة الترجمة</h2></div><span id="networkState" class="chip" role="status"></span></div>
   <section class="callbar" id="callBar" aria-label="المكالمة">
     <div class="callinfo">
       <span class="dot" aria-hidden="true"></span>
@@ -328,13 +355,18 @@
     <div class="tools">
       <button id="stopAudio" class="ghost small" type="button" hidden>⏹ إيقاف الصوت</button>
       <button id="copyBtn" class="ghost small" type="button">📋 نسخ المحضر</button>
+      <button id="exportBtn" class="ghost small" type="button">تنزيل المحضر</button>
       <button id="clearBtn" class="ghost small" type="button">🗑 مسح</button>
     </div>
   </div>
 
   <div id="empty">
-    ابدأ المكالمة، ثم حين يتحدث المتحدث الأجنبي اضغط «تحدّث» في جهته أو اكتب ما قاله، فتظهر الترجمة العربية نصًا ويُشغَّل صوتها.
-    ولرد المتحدث، اكتب بالعربية أو اضغط «تحدّث» في الجهة الأخرى، فتصله الترجمة بلغته نصًا وصوتًا.
+    <strong>ابدأ في ثلاث خطوات:</strong>
+    <ol>
+      <li>اضغط «ابدأ المكالمة»، ثم شارك الرابط مع المتحدث الأجنبي.</li>
+      <li>حين يتحدث، اضغط «تحدّث» في جهته، أو اكتب ما قاله، فتظهر ترجمته العربية ويُشغَّل صوتها.</li>
+      <li>اكتب ردّك بالعربية أو اضغط «تحدّث» في جهتك، فيصله الرد بلغته نصًا وصوتًا.</li>
+    </ol>
   </div>
 
   <div id="log" aria-live="polite"></div>
@@ -347,7 +379,7 @@
       </div>
       <div id="interimForeign" class="interim"></div>
       <div class="row">
-        <textarea id="typeForeign" rows="2" dir="auto" placeholder="أو اكتب ما قاله بلغته…"></textarea>
+        <textarea id="typeForeign" aria-label="نص المتحدث الأجنبي" rows="2" dir="auto" placeholder="أو اكتب ما قاله بلغته…"></textarea>
         <button id="sendForeign" class="send" type="button">ترجم</button>
       </div>
     </div>
@@ -359,7 +391,7 @@
       </div>
       <div id="interimArabic" class="interim"></div>
       <div class="row">
-        <textarea id="typeArabic" rows="2" placeholder="اكتب ردّك بالعربية…"></textarea>
+        <textarea id="typeArabic" aria-label="النص العربي" rows="2" placeholder="اكتب ردّك بالعربية…"></textarea>
         <button id="sendArabic" class="send" type="button">أرسل وترجم</button>
       </div>
     </div>
@@ -509,6 +541,7 @@
   }
 
   function notify(msg, kind = '', ms = 6000) {
+    if (kind === 'err') ms = Math.max(ms, 10000);   // رسائل الخطأ تبقى أطول حتى تُقرأ
     ui.notice.textContent = msg;
     ui.notice.className = 'notice' + (kind ? ' ' + kind : '');
     ui.notice.hidden = false;
@@ -909,7 +942,8 @@
       btn.hidden = !canListen();
       btn.classList.toggle('on', on);
       btn.textContent = on ? '⏹ إيقاف' : '🎙 تحدّث';
-      btn.disabled = !callActive || muted;
+      // aria-disabled بدل disabled: يبقى الزر قابلًا للضغط ليشرح سبب التعطيل
+      btn.setAttribute('aria-disabled', String(!callActive || muted));
     }
   }
 
@@ -1055,7 +1089,8 @@
       case 'start':
         return 'تعذّر بدء الاستماع. حاول مرة أخرى.';
       default:
-        return 'خطأ في التعرف الصوتي: ' + code;
+        console.warn('Speech recognition error:', code);   // التفاصيل التقنية في وحدة التحكم فقط
+        return 'تعذّر التعرف على الكلام. حاول مجددًا، أو اكتب النص مباشرة.';
     }
   }
 
@@ -1469,7 +1504,36 @@
     });
     copyText(lines.join('\n'));
   });
+  const themeButton = $('themeToggle');
+  function applyTheme(dark) {
+    document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+    themeButton.setAttribute('aria-pressed', String(dark));
+    themeButton.textContent = dark ? 'الوضع الفاتح' : 'الوضع الداكن';
+  }
+  let savedTheme;
+  try { savedTheme = localStorage.getItem('interpreter-theme'); } catch (_) {}
+  applyTheme(savedTheme ? savedTheme === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches);
+  themeButton.addEventListener('click', () => {
+    const dark = document.documentElement.dataset.theme !== 'dark';
+    applyTheme(dark);
+    try { localStorage.setItem('interpreter-theme', dark ? 'dark' : 'light'); } catch (_) {}
+  });
+  function updateNetwork() {
+    $('networkState').textContent = navigator.onLine ? 'متصل بالشبكة' : 'غير متصل بالشبكة';
+    $('networkState').className = 'chip ' + (navigator.onLine ? 'ok' : 'warn');
+  }
+  window.addEventListener('online', updateNetwork);
+  window.addEventListener('offline', updateNetwork);
+  updateNetwork();
+  $('exportBtn').addEventListener('click', () => {
+    if (!transcript.length) { notify('لا يوجد محضر بعد.', '', 3000); return; }
+    const lines = transcript.map(e => '[' + fmtTime(e.time) + '] ' + e.lang + ': ' + e.original + '\n← ' + (e.translated || ''));
+    const url = URL.createObjectURL(new Blob(['\uFEFF', lines.join('\n\n')], {type:'text/plain;charset=utf-8'}));
+    const a = document.createElement('a'); a.href = url; a.download = 'interpreter-transcript.txt';
+    document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 1000);
+  });
   ui.clear.addEventListener('click', () => {
+    if (transcript.length && !window.confirm('هل تريد مسح محضر الجلسة؟')) return;
     transcript.length = 0;
     clearSpeech();
     ui.log.replaceChildren();

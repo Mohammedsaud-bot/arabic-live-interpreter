@@ -1,0 +1,19 @@
+# الاعتماديات
+node_modules/
+
+# حالة Wrangler المحلية وأي أسرار تشغيل محلية: لا تُرفع أبدًا
+.wrangler/
+.dev.vars
+.env
+.env.*
+!.env.example
+
+# المحررات ونظام التشغيل
+.DS_Store
+Thumbs.db
+*.swp
+.idea/
+
+# السجلات
+*.log
+npm-debug.log*

@@ -1,0 +1,11 @@
+{
+  "name": "arabic-live-interpreter",
+  "version": "1.0.0",
+  "private": true,
+  "description": "مترجم فوري عربي يعمل في المتصفح، مع خدمة Cloudflare Workers AI لكشف اللغة والترجمة",
+  "scripts": {
+    "test": "node --test js/test/cloud.test.mjs js/test/page.test.mjs worker/test/worker.test.mjs",
+    "serve": "python3 -m http.server 8080",
+    "worker:dev": "npm --prefix worker run dev"
+  }
+}

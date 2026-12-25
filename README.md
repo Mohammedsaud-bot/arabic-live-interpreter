@@ -44,9 +44,10 @@ npx wrangler deploy
 **الاختبار:**
 
 ```bash
-cd worker && npm test
-node --test js/test/cloud.test.mjs
+npm test
 ```
+
+يشغّل الأمر كل الاختبارات من جذر المشروع: منطق الصوت وعميل الخدمة، وفحوص الصفحة، واختبارات الخدمة نفسها. يحتاج Node.js 20 أو أحدث.
 
 ## التثبيت كتطبيق
 
@@ -79,6 +80,11 @@ node --test js/test/cloud.test.mjs
 
 ## التطوير
 
+- افتح المجلد في VS Code. مجلد `.vscode/` يضيف مهام جاهزة للتشغيل والاختبار، وملف `.editorconfig` يوحّد المسافات والترميز، و`jsconfig.json` يحسّن الإكمال التلقائي للكود.
+- **تشغيل الصفحة محليًا:** `npm run serve` ثم افتح `http://localhost:8080`. هذا العنوان مدرج في `ALLOWED_ORIGINS`، والميكروفون يعمل على `localhost`. على Windows قد يكون الأمر `python` بدل `python3`.
+- **تشغيل الخدمة محليًا:** `npm run worker:dev`. تحتاج `npx wrangler login` مرة واحدة لأن نموذج Workers AI يعمل عبر حسابك.
 - `index.html` يحوي الواجهة والمنطق، ولا يحتاج إلى بناء.
 - `js/cloud.js` يحوي تقطيع الكلام وتحويله إلى WAV وعميل الخدمة.
 - `worker/src/index.js` يحوي الخدمة على Cloudflare، واختباراتها في `worker/test/`.
+- `js/test/page.test.mjs` يتحقق من أن السكربت المضمّن في الصفحة يُترجم، وأن كل عنصر يطلبه موجود فيها.
+- ملف `.gitignore` يستثني `node_modules` و`.wrangler` وملفات الأسرار المحلية `.dev.vars` و`.env`، فلا تُرفع بالخطأ.
